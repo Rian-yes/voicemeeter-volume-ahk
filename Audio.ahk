@@ -160,17 +160,59 @@ class IActivateAudioInterfaceCompletionHandler extends _interface_impl {
 class IMMDevice extends IAudioBase {
 	static IID := "{D666063F-1587-4E43-81F1-B948E807363F}"
 	Activate(iidorclass, dwClsCtx := 23, pActivationParams := 0) {
-		DllCall("ole32\CLSIDFromString", "Str", HasBase(iidorclass, IAudioBase) ? iidorclass.IID : iidorclass, "Ptr", pCLSID := Buffer(16))
-		ComCall(3, this, "Ptr", pCLSID, "UInt", dwClsCtx, "Ptr", pActivationParams, "Ptr*", &pInterface := 0)
-		return HasBase(iidorclass, IAudioBase) ? iidorclass(pInterface) : ComValue(0xd, pInterface)
+		if (!this.Ptr)
+			return 0
+		try {
+			DllCall("ole32\CLSIDFromString", "Str", HasBase(iidorclass, IAudioBase) ? iidorclass.IID : iidorclass, "Ptr", pCLSID := Buffer(16))
+			ComCall(3, this, "Ptr", pCLSID, "UInt", dwClsCtx, "Ptr", pActivationParams, "Ptr*", &pInterface := 0)
+			return HasBase(iidorclass, IAudioBase) ? iidorclass(pInterface) : ComValue(0xd, pInterface)
+		} catch {
+			return 0
+		}
 	}
-	OpenPropertyStore(stgmAccess) => (ComCall(4, this, "UInt", stgmAccess, "Ptr*", &pProperties := 0), IPropertyStore(pProperties))
+	OpenPropertyStore(stgmAccess) {
+		if (!this.Ptr)
+			return IPropertyStore(0)
+		try {
+			ComCall(4, this, "UInt", stgmAccess, "Ptr*", &pProperties := 0)
+			return IPropertyStore(pProperties)
+		} catch {
+			return IPropertyStore(0)
+		}
+	}
 	SetAsDefault(role := 0) {
-		local tempEnum := IMMDeviceEnumerator()
-		return tempEnum.SetDefaultAudioEndpoint(this.GetId(), role)
+		if (!this.Ptr)
+			return false
+		try {
+			id := this.GetId()
+			if (id == "" || !id)
+				return false
+			static CLSID := "{870af99c-171d-4f9e-af0d-e63df40c2bc9}", IID := "{F8679F50-850A-41CF-9C72-430F290290C8}"
+			return 0 == ComCall(13, ComObject(CLSID, IID), "wstr", id, "int", role)
+		} catch {
+			return false
+		}
 	}
-	GetId() => (ComCall(5, this, "Ptr*", &strId := 0), IAudioBase.STR(strId))
-	GetState() => (ComCall(6, this, "UInt*", &dwState := 0), dwState)	
+	GetId() {
+		if (!this.Ptr)
+			return ""
+		try {
+			ComCall(5, this, "Ptr*", &strId := 0)
+			return IAudioBase.STR(strId)
+		} catch {
+			return ""
+		}
+	}
+	GetState() {
+		if (!this.Ptr)
+			return 0
+		try {
+			ComCall(6, this, "UInt*", &dwState := 0)
+			return dwState
+		} catch {
+			return 0
+		}
+	}
 	GetName() {
 		static PKEY_Device_FriendlyName := (
 			k := Buffer(20, 0),
@@ -196,8 +238,26 @@ class IMMDevice extends IAudioBase {
 ; https://docs.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nn-mmdeviceapi-immdevicecollection
 class IMMDeviceCollection extends IAudioBase {
 	static IID := "{0BD7A1BE-7A1A-44DB-8397-CC5392387B5E}"
-	GetCount() => (ComCall(3, this, "UInt*", &cDevices := 0), cDevices)
-	Item(nDevice) => (ComCall(4, this, "UInt", nDevice, "Ptr*", &pDevice := 0), IMMDevice(pDevice))
+	GetCount() {
+		if (!this.Ptr)
+			return 0
+		try {
+			ComCall(3, this, "UInt*", &cDevices := 0)
+			return cDevices
+		} catch {
+			return 0
+		}
+	}
+	Item(nDevice) {
+		if (!this.Ptr)
+			return IMMDevice(0)
+		try {
+			ComCall(4, this, "UInt", nDevice, "Ptr*", &pDevice := 0)
+			return IMMDevice(pDevice)
+		} catch {
+			return IMMDevice(0)
+		}
+	}
 	__Enum(n) {
 		if n == 1
 			return (n := this.GetCount(), i := 0, (&v) => i < n ? (v := this.Item(i++), true) : false)
@@ -220,9 +280,29 @@ class IMMDeviceEnumerator extends IAudioBase {
 	 * StateMask: DEVICE_STATE_ACTIVE 1, DEVICE_STATE_DISABLED 2, DEVICE_STATE_NOTPRESENT 4, DEVICE_STATE_UNPLUGGED 8, DEVICE_STATEMASK_ALL 0xf
 	 * EndpointFormFactor: RemoteNetworkDevice 0, Speakers 1, LineLevel 2, Headphones 3, Microphone 4, Headset 5, Handset 6, UnknownDigitalPassthrough 7, SPDIF 8, DigitalAudioDisplayDevice 9, UnknownFormFactor 10, EndpointFormFactor_enum_count 11
 	 */
-	EnumAudioEndpoints(dataFlow := 0, dwStateMask := 1) => (ComCall(3, this, "Int", dataFlow, "UInt", dwStateMask, "Ptr*", &pDevices := 0), IMMDeviceCollection(pDevices))
-	GetDefaultAudioEndpoint(dataFlow := 0, role := 0) => (ComCall(4, this, "Int", dataFlow, "UInt", role, "Ptr*", &pEndpoint := 0), IMMDevice(pEndpoint))
+	EnumAudioEndpoints(dataFlow := 0, dwStateMask := 1) {
+		if (!this.Ptr)
+			return IMMDeviceCollection(0)
+		try {
+			ComCall(3, this, "Int", dataFlow, "UInt", dwStateMask, "Ptr*", &pDevices := 0)
+			return IMMDeviceCollection(pDevices)
+		} catch {
+			return IMMDeviceCollection(0)
+		}
+	}
+	GetDefaultAudioEndpoint(dataFlow := 0, role := 0) {
+		if (!this.Ptr)
+			return IMMDevice(0)
+		try {
+			ComCall(4, this, "Int", dataFlow, "UInt", role, "Ptr*", &pEndpoint := 0)
+			return IMMDevice(pEndpoint)
+		} catch {
+			return IMMDevice(0)
+		}
+	}
 	SetDefaultAudioEndpoint(deviceID, role := 0) {
+		if (!deviceID)
+			return false
 		static CLSID := "{870af99c-171d-4f9e-af0d-e63df40c2bc9}", IID := "{F8679F50-850A-41CF-9C72-430F290290C8}"
 		try return 0 == ComCall(13, ComObject(CLSID, IID), "wstr", deviceID, "int", role)
 		catch
@@ -283,18 +363,27 @@ class IMMDeviceEnumerator extends IAudioBase {
 
 		return false
 	}
-	GetDevice(pwstrId) => (ComCall(5, this, "Str", pwstrId, "Ptr*", &pEndpoint := 0), IMMDevice(pEndpoint))
+	GetDevice(pwstrId) {
+		if (!this.Ptr)
+			throw Error("Null pointer in IMMDeviceEnumerator.GetDevice")
+		ComCall(5, this, "Str", pwstrId, "Ptr*", &pEndpoint := 0)
+		return IMMDevice(pEndpoint)
+	}
 	GetDefaultOutput() => this.GetDefaultAudioEndpoint(0, 0) ; eRender, eConsole
 	GetDefaultOutputComm() => this.GetDefaultAudioEndpoint(0, 2) ; eRender, eCommunications
 	GetDefaultInput() => this.GetDefaultAudioEndpoint(1, 0) ; eCapture, eConsole
 	GetDefaultInputComm() => this.GetDefaultAudioEndpoint(1, 2) ; eCapture, eCommunications
 	/** @param {IMMNotificationClient} Client */
 	RegisterEndpointNotificationCallback(Client) {
+		if (!this.Ptr)
+			return
 		ComCall(6, this, "Ptr", Client)
 		this._events[Client] := this.UnregisterEndpointNotificationCallback
 	}
 	/** @param {IMMNotificationClient} Client */
 	UnregisterEndpointNotificationCallback(Client) {
+		if (!this.Ptr)
+			return
 		ComCall(7, this, "Ptr", Client)
 		this._events.Delete(Client)
 	}
@@ -303,7 +392,12 @@ class IMMDeviceEnumerator extends IAudioBase {
 ; https://docs.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nn-mmdeviceapi-immendpoint
 class IMMEndpoint extends IAudioBase {
 	static IID := "{1BE09788-6894-4089-8586-9A2A6C265AC5}"
-	GetDataFlow() => (ComCall(3, this, "UInt*", &DataFlow := 0), DataFlow)
+	GetDataFlow() {
+		if (!this.Ptr)
+			return 0
+		ComCall(3, this, "UInt*", &DataFlow := 0)
+		return DataFlow
+	}
 }
 ; https://docs.microsoft.com/en-us/windows/win32/api/mmdeviceapi/nn-mmdeviceapi-immnotificationclient
 class IMMNotificationClient extends _interface_impl {
@@ -338,23 +432,56 @@ class IAudioSessionControl extends IAudioBase {
 	static IID := "{F4B1A599-7266-4319-A8CA-E70ACB11E8CD}"
 	_events := Map()
 	; AudioSessionState: AudioSessionStateInactive 0, AudioSessionStateActive 1, AudioSessionStateExpired 2
-	GetState() => (ComCall(3, this, "UInt*", &RetVal := 0), RetVal)
-	GetDisplayName() => (ComCall(4, this, "Ptr*", &RetVal := 0), IAudioBase.STR(RetVal))
-	SetDisplayName(Value, EventContext := 0) => ComCall(5, this, "Str", Value, "Ptr", EventContext)
-	GetIconPath() => (ComCall(6, this, "Ptr*", &RetVal := 0), IAudioBase.STR(RetVal))
-	SetIconPath(Value, EventContext := 0) => ComCall(7, this, "Str", Value, "Ptr", EventContext)
+	GetState() {
+		if (!this.Ptr)
+			return 0
+		ComCall(3, this, "UInt*", &RetVal := 0)
+		return RetVal
+	}
+	GetDisplayName() {
+		if (!this.Ptr)
+			return ""
+		ComCall(4, this, "Ptr*", &RetVal := 0)
+		return IAudioBase.STR(RetVal)
+	}
+	SetDisplayName(Value, EventContext := 0) {
+		if (!this.Ptr)
+			return false
+		return ComCall(5, this, "Str", Value, "Ptr", EventContext)
+	}
+	GetIconPath() {
+		if (!this.Ptr)
+			return ""
+		ComCall(6, this, "Ptr*", &RetVal := 0)
+		return IAudioBase.STR(RetVal)
+	}
+	SetIconPath(Value, EventContext := 0) {
+		if (!this.Ptr)
+			return false
+		return ComCall(7, this, "Str", Value, "Ptr", EventContext)
+	}
 	GetGroupingParam() {
+		if (!this.Ptr)
+			return ""
 		ComCall(8, this, "Ptr", pRetVal := Buffer(16))
 		return pRetVal
 	}
-	SetGroupingParam(Override, EventContext := 0) => ComCall(9, this, "Ptr", Override, "Ptr", EventContext)
+	SetGroupingParam(Override, EventContext := 0) {
+		if (!this.Ptr)
+			return false
+		return ComCall(9, this, "Ptr", Override, "Ptr", EventContext)
+	}
 	/** @param {IAudioSessionEvents} NewNotifications */
 	RegisterAudioSessionNotification(NewNotifications) {
+		if (!this.Ptr)
+			return
 		ComCall(10, this, "Ptr", NewNotifications)
 		this._events[NewNotifications] := this.UnregisterAudioSessionNotification
 	}
 	/** @param {IAudioSessionEvents} NewNotifications */
 	UnregisterAudioSessionNotification(NewNotifications) {
+		if (!this.Ptr)
+			return
 		ComCall(11, this, "Ptr", NewNotifications)
 		this._events.Delete(NewNotifications)
 	}
@@ -362,17 +489,50 @@ class IAudioSessionControl extends IAudioBase {
 ; https://docs.microsoft.com/en-us/windows/win32/api/audiopolicy/nn-audiopolicy-iaudiosessioncontrol2
 class IAudioSessionControl2 extends IAudioSessionControl {
 	static IID := "{bfb7ff88-7239-4fc9-8fa2-07c950be9c6d}"
-	GetSessionIdentifier() => (ComCall(12, this, "Ptr*", &RetVal := 0), IAudioBase.STR(RetVal))
-	GetSessionInstanceIdentifier() => (ComCall(13, this, "Ptr*", &RetVal := 0), IAudioBase.STR(RetVal))
-	GetProcessId() => (ComCall(14, this, "UInt*", &RetVal := 0), RetVal)
-	IsSystemSoundsSession() => ComCall(15, this)
-	SetDuckingPreference(optOut) => ComCall(16, this, "Int", optOut)
+	GetSessionIdentifier() {
+		if (!this.Ptr)
+			return ""
+		ComCall(12, this, "Ptr*", &RetVal := 0)
+		return IAudioBase.STR(RetVal)
+	}
+	GetSessionInstanceIdentifier() {
+		if (!this.Ptr)
+			return ""
+		ComCall(13, this, "Ptr*", &RetVal := 0)
+		return IAudioBase.STR(RetVal)
+	}
+	GetProcessId() {
+		if (!this.Ptr)
+			return 0
+		ComCall(14, this, "UInt*", &RetVal := 0)
+		return RetVal
+	}
+	IsSystemSoundsSession() {
+		if (!this.Ptr)
+			return false
+		return ComCall(15, this)
+	}
+	SetDuckingPreference(optOut) {
+		if (!this.Ptr)
+			return false
+		return ComCall(16, this, "Int", optOut)
+	}
 }
 ; https://docs.microsoft.com/en-us/windows/win32/api/audiopolicy/nn-audiopolicy-iaudiosessionenumerator
 class IAudioSessionEnumerator extends IAudioBase {
 	static IID := "{E2F5BB11-0570-40CA-ACDD-3AA01277DEE8}"
-	GetCount() => (ComCall(3, this, "Int*", &SessionCount := 0), SessionCount)
-	GetSession(SessionCount) => (ComCall(4, this, "Int", SessionCount, "Ptr*", &Session := 0), IAudioSessionControl(Session))
+	GetCount() {
+		if (!this.Ptr)
+			return 0
+		ComCall(3, this, "Int*", &SessionCount := 0)
+		return SessionCount
+	}
+	GetSession(SessionCount) {
+		if (!this.Ptr)
+			return IAudioSessionControl(0)
+		ComCall(4, this, "Int", SessionCount, "Ptr*", &Session := 0)
+		return IAudioSessionControl(Session)
+	}
 	__Enum(n) {
 		if n == 1
 			return (n := this.GetCount(), i := 0, (&v) => i < n ? (v := this.GetSession(i++), true) : false)
@@ -413,31 +573,54 @@ class IAudioSessionEvents extends _interface_impl {
 ; https://docs.microsoft.com/en-us/windows/win32/api/audiopolicy/nn-audiopolicy-iaudiosessionmanager
 class IAudioSessionManager extends IAudioBase {
 	static IID := "{BFA971F1-4D5E-40BB-935E-967039BFBEE4}"
-	GetAudioSessionControl(AudioSessionGuid, StreamFlags) => (ComCall(3, this, "Ptr", AudioSessionGuid, "UInt", StreamFlags, "Ptr*", &SessionControl := 0), IAudioSessionControl(SessionControl))
-	GetSimpleAudioVolume(AudioSessionGuid, StreamFlags) => (ComCall(4, this, "Ptr", AudioSessionGuid, "UInt", StreamFlags, "Ptr*", &AudioVolume := 0), ISimpleAudioVolume(AudioVolume))
+	GetAudioSessionControl(AudioSessionGuid, StreamFlags) {
+		if (!this.Ptr)
+			throw Error("Null pointer in IAudioSessionManager.GetAudioSessionControl")
+		ComCall(3, this, "Ptr", AudioSessionGuid, "UInt", StreamFlags, "Ptr*", &SessionControl := 0)
+		return IAudioSessionControl(SessionControl)
+	}
+	GetSimpleAudioVolume(AudioSessionGuid, StreamFlags) {
+		if (!this.Ptr)
+			throw Error("Null pointer in IAudioSessionManager.GetSimpleAudioVolume")
+		ComCall(4, this, "Ptr", AudioSessionGuid, "UInt", StreamFlags, "Ptr*", &AudioVolume := 0)
+		return ISimpleAudioVolume(AudioVolume)
+	}
 }
 ; https://docs.microsoft.com/en-us/windows/win32/api/audiopolicy/nn-audiopolicy-iaudiosessionmanager2
 class IAudioSessionManager2 extends IAudioSessionManager {
 	static IID := "{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}"
 	_events := Map()
-	GetSessionEnumerator() => (ComCall(5, this, "Ptr*", &SessionEnum := 0), IAudioSessionEnumerator(SessionEnum))
+	GetSessionEnumerator() {
+		if (!this.Ptr)
+			throw Error("Null pointer in IAudioSessionManager2.GetSessionEnumerator")
+		ComCall(5, this, "Ptr*", &SessionEnum := 0)
+		return IAudioSessionEnumerator(SessionEnum)
+	}
 	/** @param {IAudioSessionNotification} SessionNotification */
 	RegisterSessionNotification(SessionNotification) {
+		if (!this.Ptr)
+			return
 		ComCall(6, this, "Ptr", SessionNotification)
 		this._events[SessionNotification] := this.UnregisterSessionNotification
 	}
 	/** @param {IAudioSessionNotification} SessionNotification */
 	UnregisterSessionNotification(SessionNotification) {
+		if (!this.Ptr)
+			return
 		ComCall(7, this, "Ptr", SessionNotification)
 		this._events.Delete(SessionNotification)
 	}
 	/** @param {IAudioVolumeDuckNotification} duckNotification */
 	RegisterDuckNotification(sessionID, duckNotification) {
+		if (!this.Ptr)
+			return
 		ComCall(8, this, "Str", sessionID, "Ptr", duckNotification)
 		this._events[duckNotification] := this.UnregisterDuckNotification
 	}
 	/** @param {IAudioVolumeDuckNotification} duckNotification */
 	UnregisterDuckNotification(duckNotification) {
+		if (!this.Ptr)
+			return
 		ComCall(9, this, "Ptr", duckNotification)
 		this._events.Delete(duckNotification)
 	}
@@ -554,20 +737,69 @@ class IAudioMeterInformation extends IAudioBase {
 ; https://docs.microsoft.com/en-us/windows/win32/api/propsys/nn-propsys-ipropertystore
 class IPropertyStore extends IAudioBase {
 	static IID := "{886d8eeb-8cf2-4446-8d02-cdba1dbdcf99}"
-	GetCount() => (ComCall(3, this, "UInt*", &cProps := 0), cProps)
-	GetAt(iProp) => (ComCall(4, this, "UInt", iProp, "Ptr", pkey := Buffer(20)), pkey)
-	GetValue(key) => (ComCall(5, this, "Ptr", key, "Ptr", pv := Buffer(A_PtrSize = 8 ? 24 : 16)), pv)
-	SetValue(key, propvar) => ComCall(6, this, "Ptr", key, "Ptr", propvar)
-	Commit() => ComCall(7, this)
+	GetCount() {
+		if (!this.Ptr)
+			return 0
+		ComCall(3, this, "UInt*", &cProps := 0)
+		return cProps
+	}
+	GetAt(iProp) {
+		if (!this.Ptr)
+			return ""
+		ComCall(4, this, "UInt", iProp, "Ptr", pkey := Buffer(20))
+		return pkey
+	}
+	GetValue(key) {
+		if (!this.Ptr)
+			return ""
+		ComCall(5, this, "Ptr", key, "Ptr", pv := Buffer(A_PtrSize = 8 ? 24 : 16))
+		return pv
+	}
+	SetValue(key, propvar) {
+		if (!this.Ptr)
+			return false
+		return ComCall(6, this, "Ptr", key, "Ptr", propvar)
+	}
+	Commit() {
+		if (!this.Ptr)
+			return false
+		return ComCall(7, this)
+	}
 }
 
 SimpleAudioVolumeFromPid(pid) {
 	try {
-		se := IMMDeviceEnumerator().GetDefaultAudioEndpoint().Activate(IAudioSessionManager2).GetSessionEnumerator()
-		loop se.GetCount() {
-			sc := se.GetSession(A_Index - 1).QueryInterface(IAudioSessionControl2)
-			if (sc.GetProcessId() = pid)
-				return sc.QueryInterface(ISimpleAudioVolume)
+		enumerator := IMMDeviceEnumerator()
+		if (!IsObject(enumerator) || enumerator.Ptr == 0)
+			return -1
+		
+		device := enumerator.GetDefaultAudioEndpoint(0, 0)
+		if (!IsObject(device) || device.Ptr == 0)
+			return -1
+		
+		sessionManager := device.Activate(IAudioSessionManager2)
+		if (!IsObject(sessionManager) || sessionManager.Ptr == 0)
+			return -1
+		
+		sessionEnumerator := sessionManager.GetSessionEnumerator()
+		if (!IsObject(sessionEnumerator) || sessionEnumerator.Ptr == 0)
+			return -1
+		
+		count := sessionEnumerator.GetCount()
+		loop count {
+			sessionControl := sessionEnumerator.GetSession(A_Index - 1)
+			if (!IsObject(sessionControl) || sessionControl.Ptr == 0)
+				continue
+			
+			sessionControl2 := sessionControl.QueryInterface(IAudioSessionControl2)
+			if (!IsObject(sessionControl2) || sessionControl2.Ptr == 0)
+				continue
+			
+			if (sessionControl2.GetProcessId() = pid) {
+				volumeObj := sessionControl2.QueryInterface(ISimpleAudioVolume)
+				if (IsObject(volumeObj) && volumeObj.Ptr != 0)
+					return volumeObj
+			}
 		}
 	} catch {
 		return -1
