@@ -92,6 +92,7 @@ LoadConfig() {
 	; Load Simple Settings
 	settings := ["anydevicescanner", "restartonlaunch", "limit_gain", "syncmute", "linear_Vol", "restartAudioOnDevice", "rememberVol", "previousVol"]
 	for key in settings {
+		val := ""
 		try val := IniRead(iniPath, "Settings", key, "")
 		if (val !== "")
 			DEV.%key% := Integer(val)
@@ -132,7 +133,7 @@ OnScriptInit(*) {
 	InitializeVolumeSync()
 	CheckMenus()
 	CheckDevices()
-	if (DEV.rememberVol || DEV.previousVol != -1) {
+	if (DEV.rememberVol && DEV.previousVol >= 0) {
 		SoundSetVolume(DEV.previousVol)
 		; Force a sync 
 		SyncVoicemeeterToWindows()
@@ -350,8 +351,10 @@ CheckMenus() {
 		}
 		(DEV.restartonlaunch) ? restartMenu.Check("App Launch") : restartMenu.Uncheck("App Launch")
 	}
-	if (VM.GetOrSetVBAN()) {
-		A_TrayMenu.Check("VBAN State")
+	try {
+		if (VM.GetOrSetVBAN()) {
+			A_TrayMenu.Check("VBAN State")
+		}
 	}
 	if (VM.type) {
 		TMenu := A_TrayMenu
@@ -435,7 +438,7 @@ CheckDevices(*) {
 			; 5. Trigger Restart Logic
 			; Restart only if we are in "Audio" mode OR if "Any" mode is specifically asked to restart
 			if (DEV.restartAudioOnDevice || DEV.anydevicescanner  ) {
-				VM.RestartEngine()
+				try VM.RestartEngine()
 			}
 		}
 
@@ -502,44 +505,47 @@ return
 
 BindVolumeAction(ItemName, ItemPos, MyMenu) {
 	Critical "On"
-	global DEV, Misc
-	
-	if !DEV.DeviceMap.Has(ItemName)
-		return
+	try {
+		global DEV, Misc
+		
+		if !DEV.DeviceMap.Has(ItemName)
+			return
 
-	targetNode := DEV.DeviceMap[ItemName]
-	
-	isChecked := MyMenu.ToggleCheck(ItemName)
-	
-	; link Logic: Find every menu item that shares this address
-	; This ensures A1 and A2 toggle together in Basic
-	for menuLabel, nodeObj in DEV.DeviceMap {
-		if (nodeObj == targetNode) {
-			DEV.CheckedStates[nodeObj._prefix] := isChecked
-			
-			; --- EFFICENCY BOOST ---
-			; Store the object and its pre-built gain/mute strings 
-			if (isChecked) {
-				DEV.ActiveSync[nodeObj._prefix] := {
-					gainStr: nodeObj._prefix ".Gain",
-					muteStr: nodeObj._prefix ".Mute"
+		targetNode := DEV.DeviceMap[ItemName]
+		
+		isChecked := MyMenu.ToggleCheck(ItemName)
+		
+		; link Logic: Find every menu item that shares this address
+		; This ensures A1 and A2 toggle together in Basic
+		for menuLabel, nodeObj in DEV.DeviceMap {
+			if (nodeObj == targetNode) {
+				DEV.CheckedStates[nodeObj._prefix] := isChecked
+				
+				; --- EFFICENCY BOOST ---
+				; Store the object and its pre-built gain/mute strings 
+				if (isChecked) {
+					DEV.ActiveSync[nodeObj._prefix] := {
+						gainStr: nodeObj._prefix ".Gain",
+						muteStr: nodeObj._prefix ".Mute"
+					}
+				}
+				else {
+					DEV.ActiveSync.Delete(nodeObj._prefix)
+				}
+				try {
+					(isChecked) ? MyMenu.Check(menuLabel) : MyMenu.UnCheck(menuLabel) 
 				}
 			}
-			else {
-				DEV.ActiveSync.Delete(nodeObj._prefix)
-			}
-			try {
-				(isChecked) ? MyMenu.Check(menuLabel) : MyMenu.UnCheck(menuLabel) 
-			}
 		}
+		
+		SaveConfig() 
+		SyncVoicemeeterToWindows()
+		
+		CoordMode "Menu", "Screen"
+		A_TrayMenu.Show(Misc.MouseX, Misc.MouseY,0)
+	} finally {
+		Critical "Off"
 	}
-	
-	SaveConfig() 
-	SyncVoicemeeterToWindows()
-	
-	CoordMode "Menu", "Screen"
-	A_TrayMenu.Show(Misc.MouseX, Misc.MouseY,0)
-	Critical "Off"
 }
 
 RestartAudioOnAction(itemName, itemPos, menuObj) {
@@ -779,13 +785,15 @@ VM_Init() {
 }
 
 VM_MenuToggleVBAN(ItemName, ItemPos, MyMenu) {
-	newState := (VM.GetOrSetVBAN() == 0.0) ? 1.0 : 0.0
-	VM.GetOrSetVBAN(newState)
+	try {
+		newState := (VM.GetOrSetVBAN() == 0.0) ? 1.0 : 0.0
+		VM.GetOrSetVBAN(newState)
 
-	if (newState == 1.0)
-		MyMenu.Check(ItemName)
-	else
-		MyMenu.Uncheck(ItemName)
+		if (newState == 1.0)
+			MyMenu.Check(ItemName)
+		else
+			MyMenu.Uncheck(ItemName)
+	}
 }
 
 ;-----------Additional Functions -----------------
@@ -897,7 +905,11 @@ InitializeVolumeSync() {
             AUDIO_RESOURCES.enumerator := IMMDeviceEnumerator()
 
         AUDIO_RESOURCES.device  := AUDIO_RESOURCES.enumerator.GetDefaultAudioEndpoint(0, 0)
+        if (!AUDIO_RESOURCES.device || !AUDIO_RESOURCES.device.Ptr)
+            return
         AUDIO_RESOURCES.volume  := AUDIO_RESOURCES.device.Activate(IAudioEndpointVolume)
+        if (!AUDIO_RESOURCES.volume || !AUDIO_RESOURCES.volume.Ptr)
+            return
         if !AUDIO_RESOURCES.sink
             AUDIO_RESOURCES.sink := VoicemeeterVolumeSync()
         if !AUDIO_RESOURCES.defaultdev
@@ -947,8 +959,8 @@ HandleDeviceSwitch() {
         global AUDIO_RESOURCES
         
         if IsSet(AUDIO_RESOURCES) {
-            if (AUDIO_RESOURCES.HasOwnProp("volume") && AUDIO_RESOURCES.volume)
-                AUDIO_RESOURCES.volume.UnregisterControlChangeNotify(AUDIO_RESOURCES.sink)
+            if (AUDIO_RESOURCES.HasOwnProp("volume") && AUDIO_RESOURCES.volume && AUDIO_RESOURCES.volume.Ptr)
+                try AUDIO_RESOURCES.volume.UnregisterControlChangeNotify(AUDIO_RESOURCES.sink)
         }
 
         InitializeVolumeSync()
