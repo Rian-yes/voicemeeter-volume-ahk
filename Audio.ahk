@@ -85,10 +85,13 @@ class _interface_impl extends Buffer {
 			}
 			invoke(def, this, args*) {
 				iter := def.__Enum(), iter(, &m)
-				for k, v in iter
-					if IsSet(v)
-						args[k] := v(args[--k])
-				ObjFromPtrAddRef(NumGet(this, A_PtrSize, "ptr")).%m%(args*)
+				for k, v in iter {
+					if IsSet(v) {
+						idx := k - 1
+						args[idx] := (v == StrGet && !args[idx]) ? "" : v(args[idx])
+					}
+				}
+				return ObjFromPtrAddRef(NumGet(this, A_PtrSize, "ptr")).%m%(args*)
 			}
 			set_writable(proto, k) {
 				desc := proto.GetOwnPropDesc(k)
@@ -101,6 +104,23 @@ class _interface_impl extends Buffer {
 	__New() {
 		this.Size := 2 * A_PtrSize
 		NumPut("ptr", this._vtable.Ptr, "ptr", ObjPtr(this), this)
+	}
+	static _QueryInterface(thisPtr, iid, pobj, targetIID) {
+		if (!pobj)
+			return 0x80004003 ; E_POINTER
+		if (iid) {
+			buf := Buffer(78, 0)
+			DllCall("ole32\StringFromGUID2", "ptr", iid, "ptr", buf, "int", 39)
+			guid := StrGet(buf)
+			if (guid = "{00000000-0000-0000-C000-000000000046}"
+				|| guid = "{94EA2B94-E9CC-49E0-C0FF-EE64CA8F5B90}" ; IAgileObject
+				|| guid = targetIID) {
+				NumPut("ptr", thisPtr, pobj)
+				return 0 ; S_OK
+			}
+		}
+		NumPut("ptr", 0, pobj)
+		return 0x80004002 ; E_NOINTERFACE
 	}
 }
 
@@ -187,8 +207,7 @@ class IMMDevice extends IAudioBase {
 			id := this.GetId()
 			if (id == "" || !id)
 				return false
-			static CLSID := "{870af99c-171d-4f9e-af0d-e63df40c2bc9}", IID := "{F8679F50-850A-41CF-9C72-430F290290C8}"
-			return 0 == ComCall(13, ComObject(CLSID, IID), "wstr", id, "int", role)
+			return IMMDeviceEnumerator._SetDefaultEndpointById(id, role)
 		} catch {
 			return false
 		}
@@ -300,13 +319,22 @@ class IMMDeviceEnumerator extends IAudioBase {
 			return IMMDevice(0)
 		}
 	}
-	SetDefaultAudioEndpoint(deviceID, role := 0) {
+	static _SetDefaultEndpointById(deviceID, role := 0) {
 		if (!deviceID)
 			return false
 		static CLSID := "{870af99c-171d-4f9e-af0d-e63df40c2bc9}", IID := "{F8679F50-850A-41CF-9C72-430F290290C8}"
-		try return 0 == ComCall(13, ComObject(CLSID, IID), "wstr", deviceID, "int", role)
-		catch
+		try {
+			pc := ComObject(CLSID, IID)
+			hr := ComCall(13, pc, "wstr", deviceID, "int", role)
+			if (role = 0)
+				try ComCall(13, pc, "wstr", deviceID, "int", 1) ; eMultimedia
+			return hr == 0
+		} catch {
 			return false
+		}
+	}
+	SetDefaultAudioEndpoint(deviceID, role := 0) {
+		return IMMDeviceEnumerator._SetDefaultEndpointById(deviceID, role)
 	}
 	/**
 	 * Set a default device by its friendly name (e.g. "Speakers")
@@ -382,10 +410,11 @@ class IMMDeviceEnumerator extends IAudioBase {
 	}
 	/** @param {IMMNotificationClient} Client */
 	UnregisterEndpointNotificationCallback(Client) {
-		if (!this.Ptr)
+		if (!this.Ptr || !Client)
 			return
-		ComCall(7, this, "Ptr", Client)
-		this._events.Delete(Client)
+		try ComCall(7, this, "Ptr", Client)
+		if (this._events.Has(Client))
+			this._events.Delete(Client)
 	}
 }
 
@@ -403,7 +432,7 @@ class IMMEndpoint extends IAudioBase {
 class IMMNotificationClient extends _interface_impl {
 	static IID := "{7991EEC9-7E89-4D85-8390-6C703CEC60C0}"
 	static vtable := [
-		(this, iid, pobj) => !NumPut("ptr", this, pobj),
+		(this, iid, pobj) => _interface_impl._QueryInterface(this, iid, pobj, IMMNotificationClient.IID),
 		(this) => 1,
 		(this) => 1,
 		["OnDeviceStateChanged", StrGet],
@@ -697,7 +726,7 @@ class IAudioEndpointVolumeEx extends IAudioEndpointVolume {
 class IAudioEndpointVolumeCallback extends _interface_impl {
 	static IID := "{657804FA-D6AD-4496-8A60-352752AF4F89}"
 	static vtable := [
-		(this, iid, pobj) => !NumPut("ptr", this, pobj),
+		(this, iid, pobj) => _interface_impl._QueryInterface(this, iid, pobj, IAudioEndpointVolumeCallback.IID),
 		(this) => 1,
 		(this) => 1,
 		["OnNotify", this.AUDIO_VOLUME_NOTIFICATION_DATA]
@@ -707,12 +736,18 @@ class IAudioEndpointVolumeCallback extends _interface_impl {
 
 	class AUDIO_VOLUME_NOTIFICATION_DATA {
 		__New(ptr) {
+			if (!ptr) {
+				this.bMuted := 0, this.fMasterVolume := 0.0, this.nChannels := 0, this.afChannelVolumes := []
+				return
+			}
 			; DllCall("ole32\StringFromGUID2", "ptr", ptr, "ptr", buf := Buffer(78), "int", 39)
 			; this.guidEventContext := StrGet(buf)
 			this.bMuted := NumGet(ptr += 16, "int")
 			this.fMasterVolume := NumGet(ptr += 4, "float")
 			this.afChannelVolumes := volumes := []
-			loop this.nChannels := NumGet(ptr += 4, "uint")
+			nCh := NumGet(ptr += 4, "uint")
+			this.nChannels := (nCh <= 64) ? nCh : 0
+			loop this.nChannels
 				volumes.Push(NumGet(ptr += 4, "float"))
 		}
 	}
@@ -752,7 +787,7 @@ class IPropertyStore extends IAudioBase {
 	GetValue(key) {
 		if (!this.Ptr)
 			return ""
-		ComCall(5, this, "Ptr", key, "Ptr", pv := Buffer(A_PtrSize = 8 ? 24 : 16))
+		ComCall(5, this, "Ptr", key, "Ptr", pv := Buffer(A_PtrSize = 8 ? 24 : 16, 0))
 		return pv
 	}
 	SetValue(key, propvar) {
